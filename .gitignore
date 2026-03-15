@@ -1,0 +1,87 @@
+# Project-specific directories
+bin/
+rom/
+lib/
+dist/
+
+# Any directory starting with '_' (top-level and nested)
+_*/
+**/_*/
+!/_spec/
+!/_spec/**
+_logs
+
+# Explicit ROM image names
+exec.bin
+grom.bin
+
+# C/C++ build artifacts
+*.o
+*.obj
+*.lo
+*.la
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.out
+*.app
+*.iobj
+*.ipdb
+*.pdb
+*.idb
+*.ilk
+*.exp
+
+# Dependency and intermediate files
+*.d
+*.dep
+*.gcda
+*.gcno
+*.gcov
+*.profraw
+*.profdata
+*.stackdump
+
+# Build directories
+build/
+Build/
+Debug/
+Release/
+cmake-build-*/
+CMakeFiles/
+!doc/boost/build/
+!doc/boost/build/**
+
+# CMake/CTest generated files
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+Testing/
+
+# Autotools / libtool generated files
+autom4te.cache/
+libtool
+
+# Generic temporary/log files
+*.log
+!doc/boost/build/logs/windows/*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor/IDE folders
+.idea/
+.vs/
+.vscode/

@@ -1,0 +1,412 @@
+/*
+ * ============================================================================
+ *  Title:    Event Handling Driver for both SDL1 and SDL2
+ *  Author:   J. Zbiciak
+ * ============================================================================
+ *  This is the platform-specific driver for SDL 1.2.x and SDL 2.x
+ *  The SDL1 and SDL2 specific pieces are in event_sdl1.c and event_sdl2.c.
+ * ============================================================================
+ */
+
+#include "config.h"
+#include "sdl_jzintv.h"
+#include "event/event_tbl.h"
+#include "event/event_plat.h"
+#include "event/event_sdl_pvt.h"
+#include "joy/joy.h"
+#include "joy/joy_sdl.h"
+#include "mouse/mouse.h"
+#include "plat/plat.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+extern int jzintv_get_library_mode(void);
+
+static int event_env_flag_enabled(const char *name, int default_value)
+{
+    const char *value;
+
+    if (!name || !*name)
+        return default_value;
+
+    value = getenv(name);
+    if (!value || !*value)
+        return default_value;
+
+    if (strcmp(value, "0") == 0 ||
+        strcmp(value, "false") == 0 ||
+        strcmp(value, "FALSE") == 0 ||
+        strcmp(value, "no") == 0 ||
+        strcmp(value, "NO") == 0 ||
+        strcmp(value, "off") == 0 ||
+        strcmp(value, "OFF") == 0)
+    {
+        return 0;
+    }
+
+    return 1;
+}
+
+static int event_sdl_core_event_poll_enabled(void)
+{
+    if (!jzintv_get_library_mode())
+        return 1;
+
+    /* Library mode: default to external-only input so the host can own
+     * SDL's global event queue. This avoids queue contention where the
+     * emulator thread consumes events before the host sees them.
+     *
+     * Opt-in escape hatch: allow the core to poll SDL events if requested.
+     */
+    if (event_env_flag_enabled("JZINTV_LIB_ALLOW_CORE_SDL_EVENT_POLL", 0))
+        return 1;
+
+    /* Back-compat: legacy external-only flag. Default is enabled in library
+     * mode. Setting it to 0 re-enables core SDL event polling.
+     */
+    if (!event_env_flag_enabled("JZINTV_LIB_INPUT_EXTERNAL_ONLY", 1))
+        return 1;
+
+    return 0;
+}
+
+static int event_sdl_input_trace_enabled(void)
+{
+    /* Standalone/Sprint debug aid: trace raw SDL input events as observed
+     * by the emulator core.
+     */
+    return event_env_flag_enabled("JZINTV_SDL_INPUT_TRACE", 0);
+}
+
+static void event_sdl_trace_event(const SDL_Event *event)
+{
+    if (!event || !event_sdl_input_trace_enabled())
+        return;
+
+    switch (event->type)
+    {
+        case SDL_KEYDOWN:
+        case SDL_KEYUP:
+        {
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+            printf("core: sdl key %s sym=%d scancode=%d mod=0x%X repeat=%d\n",
+                   event->type == SDL_KEYDOWN ? "down" : "up",
+                   (int)event->key.keysym.sym,
+                   (int)event->key.keysym.scancode,
+                   (unsigned)event->key.keysym.mod,
+                   (int)event->key.repeat);
+#else
+            printf("core: sdl key %s sym=%d mod=0x%X\n",
+                   event->type == SDL_KEYDOWN ? "down" : "up",
+                   (int)event->key.keysym.sym,
+                   (unsigned)event->key.keysym.mod);
+#endif
+            break;
+        }
+
+        case SDL_JOYBUTTONDOWN:
+        case SDL_JOYBUTTONUP:
+        {
+            printf("core: sdl joy_button %s which=%d button=%d\n",
+                   event->type == SDL_JOYBUTTONDOWN ? "down" : "up",
+                   (int)event->jbutton.which,
+                   (int)event->jbutton.button);
+            break;
+        }
+
+        case SDL_JOYHATMOTION:
+        {
+            printf("core: sdl joy_hat which=%d hat=%d value=0x%X\n",
+                   (int)event->jhat.which,
+                   (int)event->jhat.hat,
+                   (unsigned)event->jhat.value);
+            break;
+        }
+
+        case SDL_JOYAXISMOTION:
+        {
+            printf("core: sdl joy_axis which=%d axis=%d value=%d\n",
+                   (int)event->jaxis.which,
+                   (int)event->jaxis.axis,
+                   (int)event->jaxis.value);
+            break;
+        }
+
+        default:
+            break;
+    }
+
+    fflush(stdout);
+}
+
+/* TODO:  Migrate Enscripten support to SDL2. */
+#if defined(__EMSCRIPTEN__)
+# define SDL_EventState(x,y) ((void)(x), (void)(y))
+#endif
+
+/* ======================================================================== */
+/*  Some very minor platform-specific tweaks.                               */
+/* ======================================================================== */
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+# define WINDOW_EVENT_CATEGORY SDL_WINDOWEVENT
+#else
+# define WINDOW_EVENT_CATEGORY SDL_ACTIVEEVENT
+#endif
+
+typedef struct event_sdl_pvt
+{
+    bool mouse_enabled;
+} event_sdl_pvt_t;
+
+/* ======================================================================== */
+/*  EVENT_PLAT_INIT  -- Initializes the SDL1 Event subsystem.               */
+/* ======================================================================== */
+int event_plat_init(
+    const bool       enable_mouse,  /*  Enable mouse events?                */
+    evt_pvt_t *const evt_pvt,       /*  Event core private ptr, if needed.  */
+    void     **const ptr_plat_pvt   /*  Our allocated private struct.       */
+)
+{
+    SDL_Event dummy;
+
+    UNUSED(evt_pvt);
+
+    /* -------------------------------------------------------------------- */
+    /*  Set up our "private" structure.                                     */
+    /* -------------------------------------------------------------------- */
+    event_sdl_pvt_t *plat_pvt = CALLOC(event_sdl_pvt_t, 1);
+
+    if (!plat_pvt)
+    {
+        fprintf(stderr, "event_sdl1: Unable to allocate private state.\n");
+        return -1;
+    }
+
+    *ptr_plat_pvt = plat_pvt;
+
+    /* -------------------------------------------------------------------- */
+    /*  Set up SDL to filter out the events we're NOT interested in...      */
+    /* -------------------------------------------------------------------- */
+    if (!enable_mouse)
+    {
+        SDL_EventState(SDL_MOUSEMOTION,         SDL_IGNORE);
+        SDL_EventState(SDL_MOUSEBUTTONDOWN,     SDL_IGNORE);
+        SDL_EventState(SDL_MOUSEBUTTONUP,       SDL_IGNORE);
+    } else
+    {
+        plat_pvt->mouse_enabled = true;
+        SDL_EventState(SDL_MOUSEMOTION,         SDL_ENABLE);
+        SDL_EventState(SDL_MOUSEBUTTONDOWN,     SDL_ENABLE);
+        SDL_EventState(SDL_MOUSEBUTTONUP,       SDL_ENABLE);
+    }
+    SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
+
+    /* -------------------------------------------------------------------- */
+    /*  ...and leave us only with the events we ARE interested in.          */
+    /* -------------------------------------------------------------------- */
+    const int enable_joy_events = PLAT_WII ? SDL_IGNORE : SDL_ENABLE;
+    SDL_EventState(WINDOW_EVENT_CATEGORY,   SDL_ENABLE);
+    SDL_EventState(SDL_KEYDOWN,             SDL_ENABLE);
+    SDL_EventState(SDL_KEYUP,               SDL_ENABLE);
+    SDL_EventState(SDL_QUIT,                SDL_ENABLE);
+    SDL_EventState(SDL_JOYAXISMOTION,       enable_joy_events);
+    SDL_EventState(SDL_JOYHATMOTION,        enable_joy_events);
+    SDL_EventState(SDL_JOYBUTTONDOWN,       enable_joy_events);
+    SDL_EventState(SDL_JOYBUTTONUP,         enable_joy_events);
+    SDL_EventState(SDL_JOYBALLMOTION,       enable_joy_events);
+    SDL_JoystickEventState(enable_joy_events);
+
+    /* -------------------------------------------------------------------- */
+    /*  Drain the event queue right now to clear any initial events.        */
+    /* -------------------------------------------------------------------- */
+    if (event_sdl_core_event_poll_enabled())
+    {
+        while (SDL_PollEvent(&dummy))
+            ;
+    }
+
+    /* -------------------------------------------------------------------- */
+    /*  Done!                                                               */
+    /* -------------------------------------------------------------------- */
+    return 0;
+}
+
+/* ======================================================================== */
+/*  EVENT_PLAT_DTOR  -- Tear down the event engine.                         */
+/* ======================================================================== */
+void event_plat_dtor(void *const plat_pvt)
+{
+    if (plat_pvt) free(plat_pvt);
+    joy_dtor();
+}
+
+/* ======================================================================== */
+/*  EVENT_PLAT_PUMP  -- Pump the event engine before the full tick starts.  */
+/* ======================================================================== */
+void event_plat_pump(evt_pvt_t *const evt_pvt, void *const void_plat_pvt)
+{
+    UNUSED(evt_pvt);
+    UNUSED(void_plat_pvt);
+
+    if (!event_sdl_core_event_poll_enabled())
+        return;
+
+    SDL_PumpEvents();
+}
+
+/* ======================================================================== */
+/*  EVENT_PLAT_TICK  -- Performs the bulk of the tick cycle.                */
+/*                                                                          */
+/*  Returns true if we need to cork events, typically due to a combo.       */
+/* ======================================================================== */
+bool event_plat_tick(evt_pvt_t *const evt_pvt, void *const void_plat_pvt)
+{
+    const event_sdl_pvt_t *const plat_pvt = (event_sdl_pvt_t*)void_plat_pvt;
+    SDL_Event    event;
+
+    if (!event_sdl_core_event_poll_enabled())
+        return false;
+
+    /* -------------------------------------------------------------------- */
+    /*  Now, process all pending events.                                    */
+    /* -------------------------------------------------------------------- */
+    getWiiJoyEvents();
+    while (event_queue_has_room(evt_pvt, 4) && SDL_PollEvent(&event))
+    {
+        event_sdl_trace_event(&event);
+        switch (event.type)
+        {
+            /* ------------------------------------------------------------ */
+            /*  Handle keypresses and releases by sending the decoded       */
+            /*  keysym value as event #.                                    */
+            /* ------------------------------------------------------------ */
+            case SDL_KEYDOWN:
+            case SDL_KEYUP:
+            {
+                const event_updn_t event_updn =
+                    event.type == SDL_KEYUP ? EV_UP : EV_DOWN;
+
+                const event_num_t event_num = event_sdl_translate_key(&event);
+
+                if (event_enqueue_check_combo(evt_pvt, event_updn, event_num))
+                    return true;
+
+                break;
+            }
+
+            /* ------------------------------------------------------------ */
+            /*  Outsource all the joystick event decoding...                */
+            /* ------------------------------------------------------------ */
+            case SDL_JOYAXISMOTION:
+            case SDL_JOYHATMOTION:
+            case SDL_JOYBUTTONDOWN:
+            case SDL_JOYBUTTONUP:
+            {
+                event_updn_t event_updn[2] = { EV_DOWN, EV_DOWN };
+                event_num_t  event_num[2] = { EVENT_IGNORE, EVENT_IGNORE };
+
+                const bool may_combo =
+                    joy_decode_event(&event, event_updn, event_num);
+
+                assert(!may_combo || event_num[1] == EVENT_IGNORE);
+                if (may_combo)
+                {
+                    if (event_enqueue_check_combo(
+                            evt_pvt, event_updn[0], event_num[0]))
+                        return true;
+                } else
+                {
+                    event_enqueue(evt_pvt, event_updn[0], event_num[0]);
+                    event_enqueue(evt_pvt, event_updn[1], event_num[1]);
+                }
+                break;
+            }
+
+            /* ------------------------------------------------------------ */
+            /*  Outsource all mouse event decoding...                       */
+            /* ------------------------------------------------------------ */
+            case SDL_MOUSEMOTION:
+            case SDL_MOUSEBUTTONDOWN:
+            case SDL_MOUSEBUTTONUP:
+            {
+                if (plat_pvt->mouse_enabled)
+                {
+                    event_updn_t event_updn[2] = { EV_DOWN, EV_DOWN };
+                    event_num_t  event_num[2] = { EVENT_IGNORE, EVENT_IGNORE };
+
+                    mouse_decode_event(&event, event_updn, event_num);
+
+                    event_enqueue(evt_pvt, event_updn[0], event_num[0]);
+                    event_enqueue(evt_pvt, event_updn[1], event_num[1]);
+                }
+                break;
+            }
+
+            /* ------------------------------------------------------------ */
+            /*  And finally, handle the QUIT event.                         */
+            /* ------------------------------------------------------------ */
+            case SDL_QUIT:
+            {
+                event_enqueue(evt_pvt, EV_DOWN, EVENT_QUIT);
+                break;
+            }
+
+            /* ------------------------------------------------------------ */
+            /*  If it's unhandled, pass down to the SDL-version specific    */
+            /*  handlers to see if they understand it.                      */
+            /* ------------------------------------------------------------ */
+            default:
+            {
+                /* If this returns 'true', that means it queued a combo. */
+                if (event_sdl_unhandled_event(evt_pvt, &event))
+                    return true;
+                break;
+            }
+        }
+    }
+
+    return false;  /* did not need to cork. */
+}
+
+/* ======================================================================== */
+/*  EVENT_PLAT_TICK_LATE -- Performs deferred tick cycle tasks, after we    */
+/*                          have drained our internal event queue.          */
+/*                                                                          */
+/*  Currently this is only used by SDL's experimental mouse processing.     */
+/*  Not sure if this is really necessary.                                   */
+/* ======================================================================== */
+void event_plat_tick_late(evt_pvt_t *const evt_pvt, void *const void_plat_pvt)
+{
+    const event_sdl_pvt_t *const plat_pvt = (event_sdl_pvt_t*)void_plat_pvt;
+
+    /* -------------------------------------------------------------------- */
+    /*  If the mouse is enabled, see if we need to do any delayed events.   */
+    /* -------------------------------------------------------------------- */
+    if (plat_pvt->mouse_enabled)
+    {
+        event_updn_t event_updn = EV_DOWN;
+        event_num_t  event_num = EVENT_IGNORE;
+
+        mouse_pump(&event_updn, &event_num);
+        event_enqueue(evt_pvt, event_updn, event_num);
+    }
+}
+
+/* ======================================================================== */
+/*  This program is free software; you can redistribute it and/or modify    */
+/*  it under the terms of the GNU General Public License as published by    */
+/*  the Free Software Foundation; either version 2 of the License, or       */
+/*  (at your option) any later version.                                     */
+/*                                                                          */
+/*  This program is distributed in the hope that it will be useful,         */
+/*  but WITHOUT ANY WARRANTY; without even the implied warranty of          */
+/*  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU       */
+/*  General Public License for more details.                                */
+/*                                                                          */
+/*  You should have received a copy of the GNU General Public License along */
+/*  with this program; if not, write to the Free Software Foundation, Inc., */
+/*  51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.             */
+/* ======================================================================== */
+/*                 Copyright (c) 1998-2020, Joseph Zbiciak                  */
+/* ======================================================================== */

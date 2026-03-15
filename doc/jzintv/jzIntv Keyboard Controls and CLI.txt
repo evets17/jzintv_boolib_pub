@@ -1,0 +1,279 @@
+jzIntv Intellivision Emulator Keyboard Controls and Command Line Parameters
+===========================================================================
+jzIntv v1.0 SVN Revision 2108
+
+jzIntv Intellivision Emulator Keyboard Controls
+-----------------------------------------------
+Function and Special keys, all keymaps:
+
+F1             Quit
+F4             Break into debugger
+F5             Switch to keymap 0 (default keymap)
+F6             Switch to keymap 1 (left controller, only for 1 player games)
+F7             Switch to keymap 2 (ECS keyboard keymap)
+F8             Shift to keymap 3 while held ("Command" keys)
+F9             Toggle fullscreen/windowed
+F10            Toggle movie recording
+F11            Take screen shot
+F12            Reset emulator
+Pause          Pause the emulator
+PgUp           Increase volume
+PgDn           Decrease volume
+
+Numeric Keypad, keymap 0 and keymap 1:
+
+1-9            Left controller 1 - 9
+0              Left controller Clear
+.              Left controller 0
+Enter          Left controller Enter
+
+Main Keyboard, keymap 0 (keymap 1 moves the right controller key mappings to
+the left controller):
+
+0-9            Right controller 0 - 9
+-              Right controller Clear
+=              Right controller Enter
+Left Shift     Right controller top action buttons
+Left Alt       Right controller bottom-left action button
+Left Control   Right controller bottom-right action button
+
+Right Shift    Left controller top action buttons
+Right Alt      Left controller bottom-left action button
+Right Control  Left controller bottom-right action button
+
+Up Arrow       Left controller disc up
+Down Arrow     Left controller disc down
+Left Arrow     Left controller disc left
+Right Arrow    Left controller disc right
+
+Fine-control directional pad inputs:
+
+U   I   O
+  \ | /
+   \|/
+J --+-- K      Left controller disc
+   /|\
+  / | \
+N   M   ,
+
+W   E   R
+  \ | /
+   \|/
+S --+-- D      Right controller disc
+   /|\
+  / | \
+Z   X   C
+
+Keymap 2 configures the PC keyboard to function like an Intellivision
+"Entertainment Computer System" (ECS) keyboard attachment.
+
+Keymap 3 is for "Command" keys. If you press the "Command" key on a Macintosh,
+the "Windows" key on a PC, or the F8 key on most platforms, jzIntv will
+configured for keymap 3 until you release the key.
+
+The following Command key bindings are currently defined:
+
+Command+Q      Quit
+Command+P      Pause
+Command+M      Movie
+Command+S      Screen shot
+Command+R      Reset
+Command+W      Toggle windowed/full-screen mode (SDL1)
+Command+W      Quit (SDL2)
+Command+F      Toggle windowed/full-screen mode (SDL1 and SDL2)
+
+Note that not all Command key bindings will work under Windows using the
+"Windows" key. This is because Windows itself captures these keystrokes.
+<WIN+M> and <WIN+R> are known to conflict with Windows' bindings.
+
+jzIntv Intellivision Emulator Command Line Parameters
+-----------------------------------------------------
+Usage:
+
+jzintv [flags] gamefile
+
+Specifying a game image:
+
+jzIntv supports most, if not all, known formats for Intellivision
+game ROM images.  When invoking jzIntv, provide the full path to
+the game-image file.  If you omit the file extension, jzIntv will
+search for an appropriate file by trying the following extensions:
+.rom, .bin, .int, and .itv.  The overall ROM search process is
+somewhat involved.  See the jzIntv documentation for details.
+
+If the filename ends in .bin, .int, or .itv, or if jzIntv does not
+recognize the file's extension, it will assume the file is in BIN+CFG
+format.  In that case, jzIntv will look for a matching .cfg file.
+
+Systems with case-sensitive file names (Linux, UNIX, etc.) need to
+ensure the filename extensions are in lower-case.  On all systems,
+jzIntv expects to receive file names with lower-case extensions.
+
+ROM Image Flags:
+
+-e /path/to/exec.bin          Specifies path to the EXEC ROM image.
+--execimg=/path/to/exec.bin   By default, jzIntv looks in current dir.  
+
+-g /path/to/grom.bin          Specifies path to the GROM ROM image.
+--gromimg=/path/to/grom.bin   By default, jzIntv looks in current dir.  
+
+-E /path/to/ecs.bin           Specifies path to the ECS ROM image
+--ecsimg=/path/to/ecs.bin     By default, jzIntv looks in current dir.  
+                              Only needed when ECS is enabled.
+
+Intellivision Hardware Flags:
+
+-s#     --ecs=#               ECS.           0: Disable, 1: Enable
+-v#     --voice=#             Intellivoice.  0: Disable, 1: Enable
+-W#     --voicewindow=#       Sets averaging window for voice filter.
+-Vname  --voicefiles=name     Saves voice WAV files to name####.wav.
+-P      --pal                 Start jzIntv in PAL (50Hz) mode.
+
+Video and Sound Flags:
+
+-z<res> --displaysize=<res>   Desired active display size, *before*
+                              adding border area.
+                              <res> can be a string of the form
+                              XDIMxYDIM,DEPTH such as "320x200,8"
+                              or a single digit specifying a built-in
+                              resolution from the following set.
+                                  0:  320x200,8bpp
+                                  1:  640x480,8bpp
+                                  2:  320x240,16bpp
+                                  3:  1024x768,8bpp
+                                  4:  1680x1050,8bpp
+                                  5:  800x400,16bpp
+                                  6:  1600x1200,32bpp
+                                  7:  3280x1200,32bpp
+
+-b#     --gfx-border-pct=#    Increase display size by # percent,
+                              filling the add'l space w/ border color.
+                              e.g. -z0 -b10 produces a 384x240 display
+                              with 320x200 active area centered within.
+
+        --gfx-border-x=#      Directly set horizontal border padding.
+        --gfx-border-y=#      Directly set vertical border padding.
+
+        --resolution=<res>    Synonym for --displaysize
+-f# -x# --fullscreen=#        Full screen display:
+                                  0:  Windowed
+                                  1:  Full screen
+        --prescale=<ps>       Enable prescaler <ps>.  Use the flag
+                              "--prescale=-1" to print a list of the
+                              supported prescalers.
+        --gfx-palette=<file>  Load alternate palette from <file>
+-G#     --gramsize=#          Change number of GRAM tiles
+                                  0:  64 tiles (standard)
+                                  1:  128 tiles
+                                  2:  256 tiles (INTV88)
+
+-a#     --audiorate=#         Audio sampling rate.  0 disables audio.
+        --audio=#             Synonym for --audiorate.
+-Fname  --audiofile=name      Records all audio to specified file.
+-w#     --audiowindow=#       Sets averaging window for audio filter.
+-B#     --audiobufsize=#      Internal audio buffer size.
+-C#     --audiobufcnt=#       Internal audio buffer count.
+-M#     --audiomintick=#      Minimum Intellivision cycles between
+                              explicit calls to snd_tick().
+
+Input Configuration Flags:
+
+Currently, jzIntv does not offer a flexible method to re-bind keys.
+The kbdhackfile does allow you to crudely specify key bindings.
+
+--kbdhackfile=/path/to/file   Configure key bindings.
+
+-m#     --kbdmap=#            Specify initial keyboard map (0-3)
+
+Analog and USB joysticks have a rich set of configuration parameters.
+Run jzIntv with an empty configuration string to find out defaults
+are for your joystick and operating system.  For more information on
+configuring joysticks, see the file jzintv/doc/jzintv/joystick.txt
+
+--js0="config string"         Configures Joystick #0
+--js1="config string"         Configures Joystick #1
+--js2="config string"         Configures Joystick #2
+--js3="config string"         Configures Joystick #3
+
+The INTV2PC can drive either the Master Component or the ECS' controller
+inputs.  The following flags associate INTV2PCs with controllers:
+
+-i#     --i2pc0=#             Port # for INTV2PC for Master Comp inputs.
+-I#     --i2pc1=#             Port # for INTV2PC for ECS inputs.
+        --intv2pc0=#          Synonym for --i2pc0
+        --intv2pc1=#          Synonym for --i2pc1
+
+The Classic Game Controller can drive either the Master Component or
+the ECS' controller inputs.  The following flags associate CGCs with
+controllers:
+
+--cgc0[=#]                    CGC for Master Component inputs.
+--cgc1[=#]                    CGC for ECS inputs.
+
+Intellicart .ROM emulation specific flags:
+
+-c#     --icartcache=#        Change caching policy for Intellicart
+                              .ROM programs:
+                              0:  Cache bankswitched memory (default)
+                              1:  Don't cache bankswitched memory
+                              2:  Only cache read-only, non-banksw.
+                              3:  Do not cache anything.
+
+Debugger flags:
+
+-d      --debugger            Enable jzIntv's debugger.
+        --sym-file=path       Load symbol table from 'path'.
+        --src-map=path        Load source/listing map from 'path'.
+        --script=path         Execute debug commands from 'path'.
+        --rand-mem            Randomize memories on startup
+
+Misc Flags:
+
+-r#     --ratecontrol=#       \_ Speed up by factor #.  Setting #
+        --macho=#             /  to 0 disables rate control.
+
+-p path --rom-path=path       Append path to the ROM search path.
+
+-q      --quiet               Hide jzIntv's non-error output.
+
+        --gui-mode            Tells jzIntv to listen for commands from
+                              a GUI over stdin.
+
+-J<#>                         Explicitly set JLP accelerator enable.
+                              0:  Off
+                              1:  Accel+RAM On, no flash
+                              2:  Accel+RAM Off
+                              3:  Accel+RAM On, with flash
+
+        --jlp-savegame=path   Enable JLP-style save-game support with
+                              'path' as the save-game file.
+
+        --file-io             Enable Emu-Link File-IO support
+                              (See examples/fileio/fileio.asm)
+
+        --start-delay=#       Delay jzIntv startup by # seconds.
+                              # can be floating point (e.g. 1.5).
+
+        --avirate=#           Scales time by # when recording AVI files.
+                              # can be floating point (e.g. 1.5).
+
+        --ecs-tape=path       Template for ECS tape file names.
+                              An '#' in the name expands to the 4 char
+                              CSAV/CLOD name preceded by an '_', if
+                              provided.
+
+        --ecs-printer=path    File to append ECS printer output to.
+
+        --cheat='<cheat>'     Adds a cheat code.  Up to 8 cheats can
+                              be added.  See doc/jzintv/cheat.txt.
+
+-l      --license             License information
+-h -?   --help                This usage info
+
+Environment:
+
+JZINTV_ROM_PATH               Controls ROM search path.  Components of
+                              the ROM search path should be separated
+                              by ";" characters.  jzIntv examines
+                              dirs specified by --rom-path before
+                              dirs specified by JZINTV_ROM_PATH.
