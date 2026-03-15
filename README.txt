@@ -1,3 +1,8 @@
+this is a highly modified version of jzintv built solely for the purpose of supporting the https://github.com/evets17/sprint_boost_pub/wiki.  this version of jzintv is not intended to be used standalone.
+
+Many thanks goes to Joe Zbiciak for his original work on jzintv and their contributions to our great hobby.
+
+Here is the original jzintv Readme.
 ============================================================================
  jzIntv  -- Joe Zbiciak's Intellivision(TM) Emulator for Linux
 ============================================================================
